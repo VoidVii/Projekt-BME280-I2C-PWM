@@ -43,4 +43,6 @@ void SysTick_Init(void);
  */
 uint32_t GetTickCounter(void);
 
+void SysTick_Delay(uint32_t delay_ms);
+
 #endif /* SYSTICK_H_ */

@@ -21,10 +21,13 @@ uint32_t I2C_Base[] = {
 *@note ERROR => ARBLST | ADRACK | DATACK
 */
 int32_t I2C_Bus_Busy_Wait(volatile uint32_t *mcs)
-{
+{	
+	/* Insert counter var to track time spend waiting */
+	
 	/* Wait until I2C controller is not busy (BUSY bit = 0) */
 	while((*mcs & I2C_BUSY_BIT) != 0U) {
 		/* Busy – wait */
+		/* Count var up --> if reached limit return bus-timeout */
 	}
 	
 	/* Update status of mcs after bus is done */
@@ -161,7 +164,7 @@ int32_t I2C_WriteReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t data
 		This address is 7-bits long followed by an eighth bit, which is
 		a data direction bit (R/S bit in the I2CMSA register)	
 	*/
-	*msa = (devSlave << 1U); /**< 0. Bit = R/S bit ==> Write -> 0 */
+	*msa = ((uint32_t)devSlave << 1U); /**< 0. Bit = R/S bit ==> Write -> 0 */
 	
 	/* Data is written to the I2CMDR register - what slave-register to read from */
 	*mdr = reg;
@@ -231,7 +234,7 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 		This address is 7-bits long followed by an eighth bit, which is
 		a data direction bit (R/S bit in the I2CMSA register)	
 	*/
-	*msa = (devSlave << 1U); /**< 0. Bit = R/S bit ==> Write -> 0 */
+	*msa = ((uint32_t)devSlave << 1U); /**< 0. Bit = R/S bit ==> Write -> 0 */
 	
 	/* Data is written to the I2CMDR register - what slave-register to read from */
 	*mdr = reg;
@@ -256,7 +259,7 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 		This address is 7-bits long followed by an eighth bit, which is
 		a data direction bit (R/S bit in the I2CMSA register)	
 	*/
-	*msa = ((devSlave << 1U) | 1U); /**< 0. Bit = R/S bit ==> Write -> 1. */
+	*msa = ((uint32_t)(devSlave << 1U) | 1U); /**< 0. Bit = R/S bit ==> Write -> 1. */
 	
 	/* Master writes 0x7 to the I2CMCS register to initiate a transfer */
 	*mcs = START_RUN_STOP;
@@ -317,7 +320,7 @@ int32_t I2C_ReadBurst(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* bu
 		This address is 7-bits long followed by an eighth bit, which is
 		a data direction bit (R/S bit in the I2CMSA register)	
 	*/
-	*msa = (devSlave << 1U); /**< 0. Bit = R/S bit ==> Write -> 0 */
+	*msa = ((uint32_t)devSlave << 1U); /**< 0. Bit = R/S bit ==> Write -> 0 */
 	
 	/* Data is written to the I2CMDR register - what slave-register to read from */
 	*mdr = reg;
@@ -342,7 +345,7 @@ int32_t I2C_ReadBurst(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* bu
 		This address is 7-bits long followed by an eighth bit, which is
 		a data direction bit (R/S bit in the I2CMSA register)	
 	*/
-	*msa = ((devSlave << 1U) | 1U); /**< 0. Bit = R/S bit ==> Write -> 1. */
+	*msa = ((uint32_t)(devSlave << 1U) | 1U); /**< 0. Bit = R/S bit ==> Write -> 1. */
 	
 	for(uint8_t i = 0U; i < length; i++)
 	{

@@ -99,7 +99,7 @@ static volatile uint32_t TickCounter;
  * @note Runs at interrupt priority (typically highest)
  * @warning Keep this function minimal to avoid interrupt latency
  */
-void SysTick_Handler(void)
+static void SysTick_Handler(void)
 {
     TickCounter++; /* As long as only SysTick has access its safe */
     /* Start Critical Section */
@@ -118,4 +118,14 @@ void SysTick_Handler(void)
 uint32_t GetTickCounter(void)
 {
     return TickCounter;
+}
+
+void SysTick_Delay(uint32_t delay_ms)
+{
+	uint32_t now = GetTickCounter();
+	
+	while(GetTickCounter() - now < delay_ms)
+	{
+		//wait
+	}
 }
