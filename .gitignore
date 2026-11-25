@@ -6,6 +6,12 @@ settings/
 Debug/
 Release/
 
+# VS Code
+.vscode/
+
+# Logs
+*.log
+
 # Keil MDK
 *.uvguix
 *.uvoptx
