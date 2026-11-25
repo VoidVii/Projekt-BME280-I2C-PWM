@@ -1,39 +1,114 @@
 #include "I2C.h"
 #include "TM4C123GH6PM.h"       // TI - MCU - CMSIS - Hardware 
 #include "GPIO.h"
+#include "SysTick.h"
 
 /*==============================================================================*/
 
 /* Base-Address: I2C0 - I2C3 -> Datasheet */
 uint32_t I2C_Base[] = {
-	0x40020000U,	//I2C0
-	0x40021000U,	//I2C1
-	0x40022000U,	//I2C2
-	0x40023000U,	//I2C3
+	I2C_0_BASE,	
+	I2C_1_BASE,	
+	I2C_2_BASE,	
+	I2C_3_BASE,	
 };
+
 /*==============================================================================*/
 
+
 /**
-*@brief Bus busy loop + Error check 
+ * @brief Check the status of the I2C bus
+ * @param module The I2C module to check
+ * @return The status of the I2C bus
+ */
+int32_t I2C_Bus_Status_Check(uint8_t module)
+{	
+	/**< Address of the I2C module and register */
+	uint32_t I2C_Module = I2C_Base[module]; /**< Get the base-address of used I2C-module */
+
+	uint32_t I2C_Bus_Monitor = I2C_Module + I2C_MBMON_OFFSET; /**< I2C Master Bus Monitor - I2CMBMON */
+
+	uint32_t I2C_MCS = I2C_Module + I2C_MCS_OFFSET; /**< I2C Master Control/Status - I2CMCS */
+
+	/**< Pointers to I2C registers */
+	volatile uint32_t  *mbmon; 	/**< Pointer to I2C Master Bus Monitor */
+	volatile uint32_t  *mcs; 	/**< Pointer to I2C Master Control/Status */
+
+	/**< safe address of the registers */
+	mbmon = (volatile uint32_t *)(I2C_Bus_Monitor);
+	mcs = (volatile uint32_t *)(I2C_MCS);
+
+	/**< local variable to prevend multiple dereferences */
+	uint32_t Bus_Monitor = *mbmon;
+
+	/**< Check SDA, SCL and BUSY */
+	if((Bus_Monitor & (1U << I2C_SCL_PIN)) == 0U) 
+	{
+		return I2C_E_SCL_LOW; /**< SCL is low - slave is holding the bus */
+	}
+
+	
+	if((Bus_Monitor & (1U << I2C_SDA_PIN)) == 0U) 
+	{
+		return I2C_E_SDA_LOW; /**< SDA is low - bus is busy */
+	}
+
+
+	if(((*mcs) & I2C_MCS_BUSBSY) != 0U) 
+	{
+		return I2C_E_BUSBSY; /**< BUSY bit is set - bus is busy */
+	}
+
+	return I2C_OK; /**< Bus is free - no errors */
+}
+
+
+/*==============================================================================*/
+
+int32_t I2C_Bus_Recovery(uint8_t module)
+{	
+			/* 1. Count var up --> if reached limit return bus-timeout */
+		
+		/* 2. Manually reconfigure pins to GPIO */
+		
+		/* 3. Control SCL manually max. 9 ticks:
+						low - high - SDA high/low? - high end
+					If SDA still low - hard error - return error code */
+		
+		/* 4. Force SDA to low - SCL high --> SDA - high
+					--> SDA on HIGH SCL from low to high  */
+		
+		/*  5. Reconfigute Pins back to I2C - reinitialize modul */
+}
+
+/**
+*@brief Bus busy loop + Communication Error check 
 *
 *@param	mcs		Master Control/Status mcs
 *
-*@note ERROR => ARBLST | ADRACK | DATACK
+*@note ERROR => ARBLST | ADRACK | DATACK | 
 */
 int32_t I2C_Bus_Busy_Wait(volatile uint32_t *mcs)
 {	
 	/* Insert counter var to track time spend waiting */
+	uint32_t timeout_Start = GetTickCounter();
 	
 	/* Wait until I2C controller is not busy (BUSY bit = 0) */
-	while((*mcs & I2C_BUSY_BIT) != 0U) {
-		/* Busy – wait */
-		/* Count var up --> if reached limit return bus-timeout */
+	while((*mcs & I2C_MCS_BUSY) != 0U)
+	{
+		/* Busy ï¿½ wait */
+		if((GetTickCounter() - timeout_Start) >= I2C_TIMEOUT_MS)
+		{
+			return I2C_E_TIMEOUT; /**< Bus timeout - return error code */
+			
+		}
+
 	}
 	
 	/* Update status of mcs after bus is done */
 	uint32_t status_E = *mcs;
 	
-	/* Check for errors */
+	/* Check for communication errors */
 	if((status_E & I2C_MCS_ALL_ERRORS) != 0) 
 	{
 		if((status_E & I2C_MCS_ARBLST) != 0) /**< Abritation failed - Bus conection lost */
@@ -48,7 +123,12 @@ int32_t I2C_Bus_Busy_Wait(volatile uint32_t *mcs)
 		{
 			return I2C_E_DATACK;
 		}
+		if((status_E & I2C_MCS_ERROR) != 0) /**< Some Error accured */
+		{
+			return I2C_E_ERROR;
+		}
 	}
+
 	return I2C_OK;
 }
 /*==============================================================================*/
@@ -66,16 +146,36 @@ void I2C_Status_Handler(int32_t I2C_Status_Read)
 	{
 		switch(I2C_Status_Read)
 		{
-			case I2C_E_ARBLST:
+			case I2C_E_ARBLST: /*< Abritation failed - Bus conection lost */
 				GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
 				break;
 			
-			case I2C_E_ADRACK:
+			case I2C_E_ADRACK: /*< Address not aknowledged */
 				GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
 				break;
 			
-			case I2C_E_DATACK:
+			case I2C_E_DATACK: /*< Data not aknowledged */
 				GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
+				break;
+			case I2C_E_ERROR: /*< Some Error accured */
+				GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
+				GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
+				GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
+				break;
+			case I2C_E_TIMEOUT: /*< Bus timeout - wait for BUSY = 0 */
+				GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
+				GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
+				break;
+			case I2C_E_SCL_LOW: /*< SCL is stuck low - slave holds SCL low */
+				GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
+				GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
+				break;
+			case I2C_E_SDA_LOW: /*< SDA is stuck low  */
+				GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
+				GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
+				break;
+			case I2C_E_BUSBSY: /*< BUSY bit is set - bus is busy */
+				GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
 				break;
 		}
 	}
@@ -84,6 +184,10 @@ void I2C_Status_Handler(int32_t I2C_Status_Read)
 
 /**
 *@brief Initialize the I2C-BUS
+*@param module 		Used I2C - module (0-3)
+*@param port		GPIO-Port used for I2C
+*@param pin_I2CSCL	I2C SCL pin
+*@param pin_I2CSDA	I2C SDA pin	
 */
 void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA)
 {	
@@ -120,11 +224,18 @@ void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CS
     *mcr = I2C_MCR_MASTER; 
 	
 		/* Write the I2CMTPR register with the value of TPR */
-    *mtpr = TPR;    // für 50 MHz SCL = 100 kHz
+    *mtpr = TPR;    // fï¿½r 20 MHz SCL = 100 kHz
 }
 
 /*==============================================================================*/
 
+/** @brief Write data to a slave register
+ * @param module Used I2C module (0-3)
+ * @param devSlave Slave device address (7-bit)
+ * @param reg Slave device register to write to
+ * @param data Data to write
+ * @return Returns 0 on success, specific error code if an error occurs
+ */
 /* 
 	1. Set slave address (WRITE)
 	2. Write register address
@@ -155,7 +266,8 @@ int32_t I2C_WriteReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t data
 	mdr = (volatile uint32_t*)(base + I2C_MDR_OFFSET);
 	mcs = (volatile uint32_t*)(base + I2C_MCS_OFFSET);
 
-	/* Send slave-register to be written to */
+	/**< Check the status of the I2C bus */
+	I2C_Bus_Status_Check(module);
 	
 	/* 	
 		Master writes the slave address to the I2CMSA register and configures
@@ -227,6 +339,8 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 	mdr = (volatile uint32_t*)(base + I2C_MDR_OFFSET);
 	mcs = (volatile uint32_t*)(base + I2C_MCS_OFFSET);
 	
+	I2C_Bus_Status_Check(module); /**< Check if bus is free - if not return error code */
+
 	/* 	
 		Master writes the slave address to the I2CMSA register and configures
 		the R/S bit for the desired transfer type.
@@ -244,7 +358,7 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 	*mcs = START_RUN;
 	
 	/* Wait until I2C controller is not busy (BUSY bit = 0) and check for error */
-	/* If error accured reeturn -1 */
+	/* If error accured reeturn status */
 	status = I2C_Bus_Busy_Wait(mcs);
 	
 	if(status != 0) 
@@ -298,6 +412,8 @@ int32_t I2C_ReadBurst(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* bu
 	{
 		return I2C_E_NOLEN;
 	}
+
+	I2C_Bus_Status_Check(module); /**< Check if bus is free - if not return error code */
 	
 	/* Pointer to registers */
 	volatile uint32_t *msa; 	/* I2C Master Slave Address */

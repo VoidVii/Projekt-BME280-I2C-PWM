@@ -6,7 +6,6 @@
 #include "I2C.h"
 #include "BME280.h"
 
-/* Freq. 50MHz */
 
 int main(void) {
     SystemCoreClockUpdate();

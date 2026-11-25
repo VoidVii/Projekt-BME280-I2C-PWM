@@ -3,49 +3,73 @@
 
 #include <stdint.h>
 
+
+/*==============================================================================*/
 /* Array for module selection */
 extern uint32_t I2C_Base[];
+
+#define I2C_TIMEOUT_MS	2U /* Timeout in milliseconds */
+
+
+/*==============================================================================*/
+
+/* Base-Address: I2C0 - I2C3 -> Datasheet */
+#define I2C_0_BASE		0x40020000U
+#define I2C_1_BASE		0x40021000U
+#define I2C_2_BASE		0x40022000U
+#define I2C_3_BASE		0x40023000U
+
+/*==============================================================================*/
 
 /*==============================================================================*/
 
 /* START and STOP Conditions - STOP=1, START=1, and RUN=1 */
-#define START_RUN				0x03U
-#define RUN_STOP				0x05U
+#define START_RUN		0x03U
+#define RUN_STOP		0x05U
 #define START_RUN_STOP	0x07U
-#define START_RUN_ACK		0x0BU
-#define RUN_ACK					0x09U
+#define START_RUN_ACK	0x0BU
+#define RUN_ACK			0x09U
 
 /*==============================================================================*/
 
 /* I2C_MCS (Master Control/Status) bits */
-#define I2C_BUSY_BIT 		(1U << 0U) /**< Bus is busy */
+#define I2C_MCS_BUSY 	(1U << 0U) /**< Bus is busy */
 #define I2C_MCS_ERROR 	(1U << 1U) /**< Some Error accured */
 #define I2C_MCS_ADRACK 	(1U << 2U) /**< Address not aknowledged */
 #define I2C_MCS_DATACK 	(1U << 3U) /**< Data not aknowledged */
 #define I2C_MCS_ARBLST 	(1U << 4U) /**< Abritation failed - Bus conection lost */
+#define I2C_MCS_BUSBSY 	(1U << 6U) /**< Bus busy - 1 = busy / 0 =idle */
 
 /*==============================================================================*/
 
-/* All Bus-Errors  */
-#define I2C_MCS_ALL_ERRORS (I2C_MCS_ARBLST | I2C_MCS_ERROR | I2C_MCS_ADRACK | I2C_MCS_DATACK )
 
-/* Busy Bus return values*/
-#define I2C_OK				 0	
-#define I2C_E_ARBLST	-1
-#define I2C_E_ADRACK	-2	
-#define I2C_E_DATACK	-3
-#define I2C_E_NOLEN		-4
+/* Bus error return values*/
+#define I2C_OK			 0	/**< No error */
+#define I2C_E_ERROR		-1	/**< General error */
+#define I2C_E_ADRACK	-2	/**< Address not acknowledged */
+#define I2C_E_DATACK	-3	/**< Data not acknowledged */
+#define I2C_E_ARBLST	-4	/**< Arbitration lost */
+#define I2C_E_BUSBSY	-6 	/**< Bus busy */
+
+#define I2C_E_NOLEN		-5	/**< No length specified (buffer) */
+#define I2C_E_TIMEOUT	-7	/**< Bus timeout - wait for BUSY = 0 */
+#define I2C_E_SDA_LOW	-8 	/**< SDA is low - bus is busy */
+#define I2C_E_SCL_LOW	-9 	/**< SCL is low - slave is holding the bus */
+
+/* All Bus-Communication Errors  */
+#define I2C_MCS_ALL_ERRORS (I2C_MCS_ARBLST | I2C_MCS_ERROR | I2C_MCS_ADRACK | I2C_MCS_DATACK)
+
 
 /*==============================================================================*/
 
 /* TPR - Value - Calculation - Datasheet - "normal speed" values*/
-#define SCL_LP					6U
-#define SCL_HP					4U
-#define SCL_CLK 				100000U /**< 100KHz */
+#define SCL_LP		6U
+#define SCL_HP		4U
+#define SCL_CLK 	100000U /**< 100KHz */
 
 /*==============================================================================*/
 
-/* I2CMCR Vlaue to set I2C Mater */
+/* I2CMCR Vlaue to set I2C Master */
 #define I2C_MCR_MASTER		0x10U
 
 /*==============================================================================*/
@@ -70,7 +94,14 @@ extern uint32_t I2C_Base[];
 #define I2C_MDR_OFFSET		0x008U /* I2C Master Data */
 #define I2C_MTPR_OFFSET		0x00CU /* I2C Master Timer Period */
 #define I2C_MCR_OFFSET		0x020U /* I2C Master Configuration */
+#define I2C_MBMON_OFFSET	0x02CU /* I2C Master Bus Monitor  */
 
+
+/*==============================================================================*/
+
+/* I2C Master Bus Monitor (I2CMBMON) bits */
+#define I2C_SDA_PIN		1U /* I2C-SDA Pin in I2CMBMON*/
+#define I2C_SCL_PIN		0U /* I2C-SCL Pin in I2CMBMON */
 
 /*==============================================================================
  *                                FUNCTION PROTOTYPES
@@ -79,12 +110,23 @@ extern uint32_t I2C_Base[];
 /**
 *@brief Initialize the I2C-BUS
 *
-*@param module 			Used I2C - module (0-3) 
-*@param port				GPIO-Port used for I2C
+*@param module 		Used I2C - module (0-3) 
+*@param port		GPIO-Port used for I2C
 *@param pin_I2CSCL 	GPIO-Pin used for I2C-SCL
 *@param pin_I2CSDA	GPIO-Pin used for I2C-SDA
 */
 void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA);
+
+/*==============================================================================*/
+// Check if I2C-Bus is busy - if yes - return error code
+// Check if SDA is low - if yes - bus is busy
+// Check if SCL is low - if yes - bus is busy
+int32_t I2C_Bus_Status_Check(uint8_t module);
+
+// Initialize I2C-Bus Recovery - if bus is busy - try to recover
+int32_t I2C_Bus_Recovery(uint8_t module);
+
+/*==============================================================================*/
 
 /*==============================================================================*/
 /**

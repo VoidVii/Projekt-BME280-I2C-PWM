@@ -19,6 +19,11 @@ static uint8_t dig_T_Buffer[6U];	/**< Buffer for 6 Bytes (Compensation words dig
 
 /*==============================================================================*/
 
+/**
+ * @brief Compensate the temperature reading
+ * @param adc_T The raw temperature value
+ * @return The compensated temperature value
+ */
 static void BME280_Temp_Comp(void)
 {
 
@@ -32,17 +37,19 @@ static void BME280_Temp_Comp(void)
 	0x88 / 0x89 dig_T1 [7:0] / [15:8] unsigned short
 	0x8A / 0x8B dig_T2 [7:0] / [15:8] signed short
 	0x8C / 0x8D dig_T3 [7:0] / [15:8] signed short
-  */
+  	*/
 	dig_T1 = (uint16_t)(((uint16_t) dig_T_Buffer[1U] << 8U) | ((uint16_t) dig_T_Buffer[0U]));
 	dig_T2 = (int16_t)(((int16_t) dig_T_Buffer[3U] << 8U) | ((int16_t) dig_T_Buffer[2U]));
 	dig_T3 = (int16_t)(((int16_t) dig_T_Buffer[5U] << 8U) | ((int16_t) dig_T_Buffer[4U]));
 }
 
 /*==============================================================================*/
-
+/**
+ * @brief Configure the temperature sensor
+ */
 static void BME280_Temp_Config(void)
 {
-	/* Register 0xF4 “ctrl_meas”: 101(osrs_t = oversampling ×16) 000(osrs_p) 11(Normal mode)*/
+	/**<  Register 0xF4 ï¿½ctrl_measï¿½: 101(osrs_t = oversampling ï¿½16) 000(osrs_p) 11(Normal mode)*/
 	uint8_t data2 = 0xA3;
 	int32_t status_read = I2C_WriteReg(I2C_0, BME280_ADDR, BME280_CTRL_MEAS, data2);
 	I2C_Status_Handler(status_read);
@@ -50,6 +57,9 @@ static void BME280_Temp_Config(void)
 
 /*==============================================================================*/
 
+/**
+ * @brief Initialize the BME280 sensor
+ */
 void BME280_Init(void)
 {
 	BME280_Temp_Config();
@@ -58,22 +68,30 @@ void BME280_Init(void)
 
 /*==============================================================================*/
 
-// Returns temperature in DegC, resolution is 0.01 DegC. Output value of “5123” equals 51.23 DegC.
-// t_fine carries fine temperature as global value
+/**
+ * @brief Compensate the temperature reading
+ * @param adc_T The raw temperature value
+ * @return The compensated temperature value
+ *@note Returns temperature in DegC, resolution is 0.01 DegC. Output value of ï¿½5123ï¿½ equals 51.23 DegC.
+ */
 static int32_t BME280_compensate_T(int32_t adc_T)
 {
 	int32_t var1, var2, T = 0U;
+	/** Calculate the fine temperature value - datasheet */
 	var1 = ((((adc_T>>3) - ((int32_t)dig_T1<<1))) * ((int32_t)dig_T2)) >> 11;
 	
 	var2 = (((((adc_T>>4) - ((int32_t)dig_T1)) * ((adc_T>>4) - ((int32_t)dig_T1))) >> 12) * ((int32_t)dig_T3)) >> 14;
 	
-	t_fine = var1 + var2;
+	t_fine = var1 + var2; /**< Store the fine temperature value in global variable */
 	T = (t_fine * 5 + 128) >> 8;
 	return T;
 }
 
 /*==============================================================================*/
-
+/**
+ * @brief Read the temperature from the BME280 sensor
+ * @return The temperature value in DegC
+ */
 int32_t BME280_Temp(void)
 {
 	uint8_t temp_Bytes = sizeof(temp_Buffer);
