@@ -6,14 +6,16 @@
 #include "I2C.h"
 #include "BME280.h"
 
+/**< 50 MHz frequency */
 
 int main(void) {
-    SystemCoreClockUpdate();
+		SystemCoreClockUpdate();
     __disable_irq();
 	
-		SysTick_Init();
+			SysTick_Init();
     /* GPIO - Initialization */
     GPIO_EnablePort(GPIO_PORTF); /**< Enable clock for Port F - AHB */
+		
     I2C_Init(I2C_0, GPIO_PORTB, 2U, 3U);
 	
     /* Configure pins as outputs */
@@ -34,14 +36,16 @@ int main(void) {
     {
 			
 			int32_t Temperature = BME280_Temp();
-			if (Temperature >= 24)
+			if (Temperature >= 29)
 			{
-				GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
+				GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
 			}
 			else 
 			{
-				GPIO_WritePin(GPIO_PORTF, BLUE_LED, OFF);
+				GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
 			}
-			SysTick_Delay(25U);			
+			SysTick_Delay(2000U);	
+//			for (uint32_t i = 0U; i <= 12000; i++)
+//			{}
     }  
 }

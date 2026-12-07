@@ -62,9 +62,9 @@
  *  @{
  */
 #define GPIO_DIR_OFFSET         0x400U       /**< Direction register */
-#define GPIO_AFSEL_OFFSET				0x420U			 /**< Alternate Function Selec register */
-#define GPIO_ODR_OFFSET 				0x50CU			 /**< Open Drain register */
-#define GPIO_PCTL_OFFSET				0x52CU			 /**< Port Control register */
+#define GPIO_AFSEL_OFFSET		0x420U			 /**< Alternate Function Selec register */
+#define GPIO_ODR_OFFSET 		0x50CU			 /**< Open Drain register */
+#define GPIO_PCTL_OFFSET		0x52CU			 /**< Port Control register */
 #define GPIO_DEN_OFFSET         0x51CU       /**< Digital enable register */
 #define GPIO_PUR_OFFSET         0x510U       /**< Pull-up resistor register */
 #define GPIO_LOCK_OFFSET        0x520U       /**< Lock register */
@@ -135,5 +135,11 @@ void GPIO_WritePin(uint8_t port, uint32_t pin, uint8_t value);
 uint32_t GPIO_ReadPin(uint8_t port, uint32_t pin);
 
 void GPIO_ConfigureI2C(uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA);
+
+void GPIO_AFSEL_Configure(uint8_t port, uint8_t pin, uint8_t enable);
+
+void GPIO_Pin_Release_High(uint8_t port, uint8_t pin);
+
+void GPIO_Pin_Drive_Low(uint8_t port, uint8_t pin);
 
 #endif /* GPIO_H_ */

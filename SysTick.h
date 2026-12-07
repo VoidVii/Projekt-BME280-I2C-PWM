@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 
+extern uint8_t flag2;
 /**
  * @brief Calculate SysTick reload value for 1ms period
  * 

@@ -3,8 +3,7 @@
 
 #include <stdint.h>
 
-
-/*==============================================================================*/
+/*============================== I2C Module Registers and Definitions ==============================*/
 /* Array for module selection */
 extern uint32_t I2C_Base[];
 
@@ -39,7 +38,7 @@ extern uint32_t I2C_Base[];
 #define I2C_MCS_DATACK 	(1U << 3U) /**< Data not aknowledged */
 #define I2C_MCS_ARBLST 	(1U << 4U) /**< Abritation failed - Bus conection lost */
 #define I2C_MCS_BUSBSY 	(1U << 6U) /**< Bus busy - 1 = busy / 0 =idle */
-
+#define I2C_MCS_CLKTO 	(1U << 7U) /**< Clock out low timeout - slave is holding the bus */
 /*==============================================================================*/
 
 
@@ -50,14 +49,16 @@ extern uint32_t I2C_Base[];
 #define I2C_E_DATACK	-3	/**< Data not acknowledged */
 #define I2C_E_ARBLST	-4	/**< Arbitration lost */
 #define I2C_E_BUSBSY	-6 	/**< Bus busy */
+#define I2C_E_CLKTO		-7	/**< Clock out low timeout - slave is holding the bus */
 
 #define I2C_E_NOLEN		-5	/**< No length specified (buffer) */
-#define I2C_E_TIMEOUT	-7	/**< Bus timeout - wait for BUSY = 0 */
-#define I2C_E_SDA_LOW	-8 	/**< SDA is low - bus is busy */
-#define I2C_E_SCL_LOW	-9 	/**< SCL is low - slave is holding the bus */
+#define I2C_E_TIMEOUT	-8	/**< Bus timeout - wait for BUSY = 0 */
+#define I2C_E_SDA_LOW	-9 	/**< SDA is low - bus is busy */
+#define I2C_E_SCL_LOW	-10 	/**< SCL is low - slave is holding the bus */
+#define I2C_E_NOT_INIT	-11	/**< I2C module not initialized */
 
 /* All Bus-Communication Errors  */
-#define I2C_MCS_ALL_ERRORS (I2C_MCS_ARBLST | I2C_MCS_ERROR | I2C_MCS_ADRACK | I2C_MCS_DATACK)
+#define I2C_MCS_ALL_ERRORS (I2C_MCS_ARBLST | I2C_MCS_ERROR | I2C_MCS_ADRACK | I2C_MCS_DATACK | I2C_MCS_CLKTO)
 
 
 /*==============================================================================*/
@@ -87,8 +88,7 @@ extern uint32_t I2C_Base[];
 	I2C 1: 0x4002.1000
 	I2C 2: 0x4002.2000
 	I2C 3: 0x4002.3000 
-*/
-#define I2C_SRI2C					
+*/				
 #define I2C_MSA_OFFSET		0x000U /* I2C Master Slave Address */
 #define I2C_MCS_OFFSET		0x004U /* I2C Master Control/Status */
 #define I2C_MDR_OFFSET		0x008U /* I2C Master Data */
@@ -107,6 +107,10 @@ extern uint32_t I2C_Base[];
  *                                FUNCTION PROTOTYPES
  *==============================================================================*/
 
+/**< Check the status of the I2C bus */
+int8_t I2C_Bus_Status_Check(uint8_t module);
+
+
 /**
 *@brief Initialize the I2C-BUS
 *
@@ -118,33 +122,22 @@ extern uint32_t I2C_Base[];
 void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA);
 
 /*==============================================================================*/
-// Check if I2C-Bus is busy - if yes - return error code
-// Check if SDA is low - if yes - bus is busy
-// Check if SCL is low - if yes - bus is busy
-int32_t I2C_Bus_Status_Check(uint8_t module);
-
-// Initialize I2C-Bus Recovery - if bus is busy - try to recover
-int32_t I2C_Bus_Recovery(uint8_t module);
-
-/*==============================================================================*/
 
 /*==============================================================================*/
 /**
-*@brief Bus busy loop + Error check 
+*@brief Bus transfer status monitor and error detection
 *
 *@param	mcs		Master Control/Status mcs
 *
-*@note ERROR => ARBLST | ADRACK | DATACK
+*@note Transfer: ERROR => ARBLST | ERROR | ADRACK | DATACK | LKTO
 */
-int32_t I2C_Bus_Busy_Wait(volatile uint32_t* mcs);
+int8_t I2C_Bus_Busy_Wait(volatile uint32_t* mcs);
 
 /*==============================================================================*/
 /**
-*@brief Light up LED's if error accured
+*@brief Error handling including feedbeck over LEDs (GPIO)
 *
-*@param I2C_Status_Read 	I2C-Bus Status from I2C_Bus_Busy_Wait
-*
-*@note ARBLST(Green) | ADRACK (Red) | DATACK (Blue)
+*@param I2C_Status_Read I2C-Bus Status from I2C_Bus_Busy_Wait
 */
 void I2C_Status_Handler(int32_t I2C_Status_Read);
 
@@ -154,8 +147,8 @@ void I2C_Status_Handler(int32_t I2C_Status_Read);
 *
 *@param module 		Used I2C - module (0-3) 
 *@param devSlave	Slave device address (7-bit)
-*@param reg 			Slave device register to write to
-*@param data 			data to write in register
+*@param reg 		Slave device register to write to
+*@param data 		data to write in register
 *
 *@return	Returns specific Error-Code if an error accures 
 */
@@ -167,7 +160,7 @@ int32_t I2C_WriteReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t data
 *
 *@param module 		Used I2C - module (0-3)
 *@param devSlave	Slave device address (7-bit)
-*@param reg 			Slave device register to writ to
+*@param reg 		Slave device register to writ to
 *
 *@return	Returns specific Error-Code if an error accures 
 */
@@ -179,9 +172,9 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg , uint8_t* dat
 *
 *@param module 		Used I2C - module (0-3)
 *@param devSlave	Slave device address (7-bit)
-*@param reg 			Slave device register to read from
+*@param reg 		Slave device register to read from
 *@param buffer		Buffer to store read data bytes 
-*@param len				How many registers to read 
+*@param len			How many registers to read 
 *
 *@return	Returns the data from the slave data-registers or errors
 */

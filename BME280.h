@@ -5,6 +5,7 @@
 /* 
 	Connecting SDO to GND results in slave address 1110110 (0x76) 
 */
+//#define BME280_ADDR 0x76
 #define BME280_ADDR 0x76
 
 /* 5.4.1 Register 0xD0 “id”

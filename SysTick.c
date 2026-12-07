@@ -14,7 +14,6 @@
 #include "core_cm4.h"
 #include "SysTick.h"
 #include "system_TM4C123.h"
-#include "ViiROS.h"
 #include "GPIO.h"
 
 uint32_t SysTick_Reload_Value(void)
@@ -99,7 +98,7 @@ static volatile uint32_t TickCounter;
  * @note Runs at interrupt priority (typically highest)
  * @warning Keep this function minimal to avoid interrupt latency
  */
-static void SysTick_Handler(void)
+void SysTick_Handler(void)
 {
     TickCounter++; /* As long as only SysTick has access its safe */
     /* Start Critical Section */
@@ -120,11 +119,12 @@ uint32_t GetTickCounter(void)
     return TickCounter;
 }
 
+
 void SysTick_Delay(uint32_t delay_ms)
 {
 	uint32_t now = GetTickCounter();
 	
-	while(GetTickCounter() - now < delay_ms)
+ 	while(GetTickCounter() - now < delay_ms)
 	{
 		//wait
 	}

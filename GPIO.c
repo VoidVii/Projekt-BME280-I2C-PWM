@@ -15,11 +15,6 @@
 /**
  * @brief Enable clock and AHB for a GPIO port
  * 
- * This function performs three essential steps for GPIO operation:
- * 1. Enables AHB (Advanced High-performance Bus) for faster GPIO access
- * 2. Enables the clock for the specified port (without clock, GPIO won't work)
- * 3. Waits for the port to be ready (peripheral ready flag)
- * 
  * @param port Port number (GPIO_PORTA through GPIO_PORTF)
  * 
  * @note Must be called before any other GPIO operations on that port
@@ -31,22 +26,13 @@ void GPIO_EnablePort(uint8_t port)
     /*
      * Activate AHB (Advanced High-performance Bus)
      * GPIO High-Performance Bus Control (GPIOHBCTL)
-     * Base: 0x400FE000, Offset: 0x06C
-     * 
-     * Enabling AHB allows faster access to GPIO registers via the
-     * AHB bus instead of the slower APB bus.
      */
-  
-    //SYSCTL_GPIOHBCTL_R |= (1U << port);
     SYSCTL->GPIOHBCTL |= (1U << port);
     
     /*
      * Enable clock for the specified GPIO port
      * RCGCGPIO = Run Mode Clock Gating Control for GPIO
      * Base: 0x400FE000, Offset: 0x608
-     * 
-     * Each peripheral needs its clock enabled before use.
-     * Without clock, register writes are ignored.
      */
     
     //SYSCTL_RCGCGPIO_R |= (1U << port);
@@ -56,9 +42,6 @@ void GPIO_EnablePort(uint8_t port)
      * Wait for the port to be ready
      * PRGPIO = Peripheral Ready GPIO
      * Base: 0x400FE000, Offset: 0xA08
-     * 
-     * After enabling clock, we must wait for the peripheral
-     * to become ready before accessing its registers.
      */
     
     while ((SYSCTL->PRGPIO & (1U << port)) == 0U) {}
@@ -66,10 +49,6 @@ void GPIO_EnablePort(uint8_t port)
 
 /**
  * @brief Configure a GPIO pin as digital output
- * 
- * Sets up a pin for digital output operation by:
- * 1. Configuring the pin direction as output (GPIODIR)
- * 2. Enabling digital functionality (GPIODEN)
  * 
  * @param port Port number (GPIO_PORTA through GPIO_PORTF)
  * @param pin  Pin number (0-7) to configure as output
@@ -86,22 +65,13 @@ void GPIO_ConfigureOutput(uint8_t port, uint32_t pin)
     volatile uint32_t* dir;  /* Pointer to GPIODIR register */
     volatile uint32_t* den;  /* Pointer to GPIODEN register */
     
+    /* 
+     * Calculate register addresses
+     * GPIO Port A (AHB) base: 0x4005.8000
+     * GPIO Port B (AHB) base: 0x4005.9000 
+     */
 		uint32_t base = GPIO_AHB_BASE + (port * 0x1000U);
 
-    /*
-     * Calculate register addresses
-     * 
-     * GPIO Port A (AHB) base: 0x4005.8000
-     * GPIO Port B (AHB) base: 0x4005.9000
-     * GPIO Port C (AHB) base: 0x4005.A000
-     * GPIO Port D (AHB) base: 0x4005.B000
-     * GPIO Port E (AHB) base: 0x4005.C000
-     * GPIO Port F (AHB) base: 0x4005.D000
-     * 
-     * Each GPIO port occupies 0x1000 bytes (4 KB) of address space.
-     * Register offsets are added to the base address.
-     */
-	
     /*
      * Calculate register addresses
      * Protected pins (like PF0) require unlocking before configuration
@@ -131,25 +101,13 @@ void GPIO_ConfigureOutput(uint8_t port, uint32_t pin)
 
 /**
  * @brief Configure a GPIO pin as digital input with pull-up
- * 
- * Sets up a pin for digital input operation with internal pull-up resistor.
- * This is typically used for switches and buttons.
- * 
- * The configuration steps are:
- * 1. Unlock the pin (if necessary, e.g., for PF0)
- * 2. Commit the configuration (GPIOCR)
- * 3. Enable pull-up resistor (GPIOPUR)
- * 4. Set direction as input (GPIODIR)
- * 5. Enable digital functionality (GPIODEN)
- * 
+ *  
  * @param port Port number (GPIO_PORTA through GPIO_PORTF)
  * @param pin  Pin number (0-7) to configure as input
  * 
  * @note Some pins (like PF0) are locked by default and need unlocking
  * @note Pull-up is enabled for use with switches (active low)
  * @warning For PF0, the unlock sequence is critical - see datasheet
- * 
- * @see GPIO_ConfigureOutput() for output configuration
  */
 void GPIO_ConfigureInput(uint8_t port, uint32_t pin)
 {
@@ -196,10 +154,6 @@ void GPIO_ConfigureInput(uint8_t port, uint32_t pin)
 /**
  * @brief Write a digital value to a GPIO pin
  * 
- * Sets the output state of a GPIO pin to HIGH or LOW.
- * Uses the GPIO_DATA register with bit-specific addressing for
- * atomic pin access.
- * 
  * @param port  Port number (GPIO_PORTA through GPIO_PORTF)
  * @param pin   Pin number (0-7) to write to
  * @param value 1 = HIGH, 0 = LOW
@@ -215,15 +169,8 @@ void GPIO_WritePin(uint8_t port, uint32_t pin, uint8_t value)
     
 		uint32_t base = GPIO_AHB_BASE + (port * 0x1000U);
 		uint32_t pinmask = ((1U << pin) << 2U);
-	
-    /*
-     * Calculate address using bit-specific addressing
-     * The formula: base + DATA_OFFSET + ((1<<pin) << 2)
-     * This creates a unique address for each pin combination,
-     * allowing atomic read-modify-write operations.
-     */
-    data = (volatile uint32_t*)
-        (base + GPIO_DATA_OFFSET + pinmask);
+
+    data = (volatile uint32_t*)(base + GPIO_DATA_OFFSET + pinmask);
       
     if(value)
     {
@@ -236,18 +183,11 @@ void GPIO_WritePin(uint8_t port, uint32_t pin, uint8_t value)
 }
 
 /**
- * @brief Read the digital value from a GPIO pin
- * 
- * Reads the current state of a GPIO pin.
- * Uses the same bit-specific addressing as GPIO_WritePin().
- * 
+ * @brief Read the digital value from a GPIO pi
  * @param port Port number (GPIO_PORTA through GPIO_PORTF)
  * @param pin  Pin number (0-7) to read from
  * 
  * @return 1 if pin is HIGH, 0 if pin is LOW
- * 
- * @note Pin should be configured as input for meaningful results
- * @note For output pins, returns the value currently being driven
  * 
  * @see GPIO_ConfigureInput() to set up the pin first
  */
@@ -316,11 +256,11 @@ void GPIO_ConfigureI2C(uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA)
 		/* Alternate Function for SCL and SDA */
 		*afsel |= i2cpinmask;
 		
-		/* Clear Port Control register - defined state (defensive) */
-		*pctl &=	~((PCTL_VALUE_I2C << (pin_I2CSCL * 4U)) | (PCTL_VALUE_I2C << (pin_I2CSDA* 4U)));
+		/* Clear Port Control register - defined state (defensive) - pin mux 4 bits for each pin */
+		*pctl &=	~((0xFU << (pin_I2CSCL * 4U)) | (0xFU << (pin_I2CSDA * 4U)));
 		
 		/* Set Port Control register */
-		*pctl |= (PCTL_VALUE_I2C << (pin_I2CSCL * 4U)) | (PCTL_VALUE_I2C << (pin_I2CSDA* 4U));
+		*pctl |= (PCTL_VALUE_I2C << (pin_I2CSCL * 4U)) | (PCTL_VALUE_I2C << (pin_I2CSDA * 4U));
 		
 		/* Opden Drain for SDA */
 		*odr   |= (1U << pin_I2CSDA);
@@ -332,3 +272,47 @@ void GPIO_ConfigureI2C(uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA)
     *den |= i2cpinmask;
 }
 
+void GPIO_AFSEL_Configure(uint8_t port, uint8_t pin, uint8_t enable)
+{
+  volatile uint32_t* afsel; /* Pointer to GPIOAFSEL */
+  uint32_t base = GPIO_AHB_BASE + (port * 0x1000U);
+  afsel = (volatile uint32_t*)(base + GPIO_AFSEL_OFFSET);
+
+  if (enable)
+  {
+    *afsel |= (1U << pin);  /* Enable alternate function */
+  }
+  else
+  {
+    *afsel &= ~(1U << pin); /* Disable alternate function */
+  }
+
+}
+
+void GPIO_Pin_Release_High(uint8_t port, uint8_t pin)
+{
+ 
+  volatile uint32_t* dir; /**< Pointer to GPIO DIR register */
+
+  uint32_t base = GPIO_AHB_BASE + (port * 0x1000U); /**< Calculate base address */
+
+  dir = (volatile uint32_t*)(base + GPIO_DIR_OFFSET); /**< Load pointer with base address */
+
+  GPIO_WritePin(port, pin, OFF); /**< defined state for the pin */
+
+  *dir &= ~(1U << pin); /**< Set direction to input (0) */
+}
+
+void GPIO_Pin_Drive_Low(uint8_t port, uint8_t pin)
+{
+
+  volatile uint32_t* dir; /**< Pointer to GPIO DIR register */
+  uint32_t base = GPIO_AHB_BASE + (port * 0x1000U); /**< Calculate base address */
+
+  dir = (volatile uint32_t*)(base + GPIO_DIR_OFFSET); /**< Load pointer with base address */
+
+  GPIO_WritePin(port, pin, OFF); /**< Data must be 0 before switching to output to avoid bus conflicts */
+
+  *dir |= (1U << pin); /**< Set direction to output (1) */
+  
+}
