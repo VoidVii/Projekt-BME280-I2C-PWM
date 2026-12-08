@@ -27,11 +27,11 @@ int main(void) {
     GPIO_WritePin(GPIO_PORTF, RED_LED, OFF); 
     GPIO_WritePin(GPIO_PORTF, BLUE_LED, OFF);
     GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-	
-    BME280_Init();
 
     __enable_irq();
 
+		BME280_Init();
+		
     while(1) 
     {
 			

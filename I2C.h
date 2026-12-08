@@ -56,6 +56,7 @@ extern uint32_t I2C_Base[];
 #define I2C_E_SDA_LOW	-9 	/**< SDA is low - bus is busy */
 #define I2C_E_SCL_LOW	-10 	/**< SCL is low - slave is holding the bus */
 #define I2C_E_NOT_INIT	-11	/**< I2C module not initialized */
+#define I2C_E_MODULE 	-12 /**< No valid modul selection */
 
 /* All Bus-Communication Errors  */
 #define I2C_MCS_ALL_ERRORS (I2C_MCS_ARBLST | I2C_MCS_ERROR | I2C_MCS_ADRACK | I2C_MCS_DATACK | I2C_MCS_CLKTO)
@@ -108,7 +109,7 @@ extern uint32_t I2C_Base[];
  *==============================================================================*/
 
 /**< Check the status of the I2C bus */
-int8_t I2C_Bus_Status_Check(uint8_t module);
+int32_t I2C_Bus_Status_Check(uint8_t module);
 
 
 /**
@@ -119,7 +120,7 @@ int8_t I2C_Bus_Status_Check(uint8_t module);
 *@param pin_I2CSCL 	GPIO-Pin used for I2C-SCL
 *@param pin_I2CSDA	GPIO-Pin used for I2C-SDA
 */
-void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA);
+int32_t I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA);
 
 /*==============================================================================*/
 
@@ -131,7 +132,7 @@ void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CS
 *
 *@note Transfer: ERROR => ARBLST | ERROR | ADRACK | DATACK | LKTO
 */
-int8_t I2C_Bus_Busy_Wait(volatile uint32_t* mcs);
+int32_t I2C_Bus_Busy_Wait(volatile uint32_t* mcs);
 
 /*==============================================================================*/
 /**
@@ -139,7 +140,7 @@ int8_t I2C_Bus_Busy_Wait(volatile uint32_t* mcs);
 *
 *@param I2C_Status_Read I2C-Bus Status from I2C_Bus_Busy_Wait
 */
-void I2C_Status_Handler(int32_t I2C_Status_Read);
+int32_t I2C_Status_Handler(uint8_t module, int32_t I2C_Status_Read);
 
 /*==============================================================================*/
 /**

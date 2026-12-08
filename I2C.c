@@ -7,7 +7,8 @@
 /*==============================================================================*/
 
 /* Base-Address: I2C0 - I2C3 -> Datasheet */
-uint32_t I2C_Base[] = {
+uint32_t I2C_Base[] = 
+{
 	I2C_0_BASE,	
 	I2C_1_BASE,	
 	I2C_2_BASE,	
@@ -40,12 +41,14 @@ static void I2C_CycleCounter_Init(void);
 
 static void I2C_Delay_us(uint32_t delay_us);
 
-static int8_t I2C_Bus_Recovery_Release_Reinit_Check(uint8_t module);
+static int32_t I2C_Bus_Recovery_SDA(uint8_t module);
 
-static int8_t I2C_Bus_Recovery_Stop_Sequence(uint8_t module);
+static int32_t I2C_Bus_Recovery_Release_Reinit_Check(uint8_t module);
+
+static int32_t I2C_Bus_Recovery_Stop_Sequence(uint8_t module);
 
 /**< Recover the I2C bus if it is stuck */
-static int8_t I2C_Bus_Recovery(uint8_t module, int8_t bus_Status);
+static int32_t I2C_Bus_Recovery(uint8_t module, int32_t bus_Status);
 
 /*==============================================================================*/
 
@@ -93,22 +96,27 @@ static void I2C_Delay_us(uint32_t delay_us)
 {
 	uint32_t start_cycles = DWT->CYCCNT; /**< Get the current cycle count */
 
-	/* SystemCoreClock / 1000000U = cycles per microsecond */
-	volatile uint32_t cycles_us = (SystemCoreClock / 1000000U) * delay_us; /**< calculate the number of cycles to wait */
-
-	while (((uint32_t)(DWT->CYCCNT) - start_cycles) < cycles_us) /**< Overflow safe thanks to 32-bit arithmetic */
+	if(delay_us > 0U)
 	{
-		/* Wait until the required number of cycles has passed */
+		
+		/* SystemCoreClock / 1000000U = cycles per microsecond */
+		volatile uint32_t cycles_us = (SystemCoreClock / 1000000U) * delay_us; /**< calculate the number of cycles to wait */
+
+		while (((uint32_t)(DWT->CYCCNT) - start_cycles) < cycles_us) /**< Overflow safe thanks to 32-bit arithmetic */
+		{
+			/* Wait until the required number of cycles has passed */
+		}
 	}
+	
 }
 
 
-void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA)
+int32_t I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CSDA)
 {	
 	if (module >= 4U) /**< Protection agianst out of scope usage */
 	{
-    	return;
-	}
+         return I2C_E_MODULE;
+    }
 
 	if (I2C_CycleCounter[0].initialized == 0U) /**< Check if the cycle counter is already initialized */
 	{
@@ -117,6 +125,8 @@ void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CS
 
 		volatile uint32_t *mcr; 	/* I2C Master Configuration */
 		volatile uint32_t *mtpr;	/* I2C Master Timer Period*/
+
+		uint32_t timeout = 0U;
 		
 		/* Get the base-address of used I2C-module */
 		uint32_t base = I2C_Base[module];
@@ -135,10 +145,19 @@ void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CS
 	  	SYSCTL->RCGCI2C |= (1U << module); // I2C0 Clock enable
 	
 		/* Wait until change took place */
-		while((SYSCTL->PRI2C & (1U << module)) == 0U){}
+		timeout = GetTickCounter();
+		while((SYSCTL->PRI2C & (1U << module)) == 0U)
+		{
+			if((GetTickCounter() - timeout) >= I2C_TIMEOUT_MS)
+			{
+				return I2C_E_TIMEOUT;
+			}
+		}
 		
 		/* GPIOB - Pin-Mux */
 		GPIO_ConfigureI2C(port, pin_I2CSCL, pin_I2CSDA);
+
+		I2C_Delay_us(1U);
 
 		/**< Initialize the I2C configuration structure */
 		I2C_Config[module].I2C_Port = port;
@@ -155,6 +174,8 @@ void I2C_Init(uint8_t module, uint8_t port, uint8_t pin_I2CSCL, uint8_t pin_I2CS
 	
 		/* Write the I2CMTPR register with the value of TPR */
     *mtpr = TPR;    // f�r 20 MHz SCL = 100 kHz
+
+	return I2C_OK;
 }
 
 /*==============================================================================*/
@@ -176,7 +197,7 @@ int32_t I2C_WriteReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t data
 {
 	if (module >= 4U)	/**< Protection agianst out of scope usage */
 	{
-    	return I2C_E_ERROR;
+    	return I2C_E_MODULE;;
 	}
 
 	if (devSlave > 0x7FU) /**< Check if slave address is in range for 7 bit format */
@@ -192,8 +213,8 @@ int32_t I2C_WriteReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t data
 
 	/* Get the base-address of used I2C-module */
 	uint32_t base = I2C_Base[module];
-	int8_t status_Transfer = 0U;
-	int8_t status_Bus = 0U;
+	int32_t status_Transfer = 0U;
+	int32_t status_Bus = 0U;
 	
 	/* Address - Pointer - Arithmetik */
 	msa = (volatile uint32_t*)(base + I2C_MSA_OFFSET);
@@ -205,13 +226,9 @@ int32_t I2C_WriteReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t data
 	
 	if(status_Bus != I2C_OK) /**< If bus is busy or error accured */
 	{
-		status_Bus = I2C_Bus_Recovery(module, status_Bus); /**< Return the bus status error code */
+		return I2C_Status_Handler(module, status_Bus);
 	}
 	
-	if (status_Bus != I2C_OK) /**< If bus is busy or error accured */
-	{
-		return status_Bus; /**< Return the bus status error code */
-	}
 	/* 	
 		Master writes the slave address to the I2CMSA register and configures
 		the R/S bit for the desired transfer type.
@@ -261,7 +278,7 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 {
 	if (module >= 4U) /**< Protection agianst out of scope usage */
 	{
-    	return I2C_E_ERROR;
+    	return I2C_E_MODULE;;
 	}
 	
 	if (data == NULL) /**< Protection against NULL pointer - undefined behaviour */
@@ -281,8 +298,8 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 	
 	/* Get the base-address of used I2C-module */
 	uint32_t base = I2C_Base[module];
-	int8_t status_Transfer = 0U;
-	int8_t status_Bus = 0U;
+	int32_t status_Transfer = 0U;
+	int32_t status_Bus = 0U;
 	
 	/* Address - Pointer - Arithmetik */
 	msa = (volatile uint32_t*)(base + I2C_MSA_OFFSET);
@@ -294,13 +311,9 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 	
 	if(status_Bus != I2C_OK) /**< If bus is busy or error accured */
 	{
-		status_Bus = I2C_Bus_Recovery(module, status_Bus); /**< Return the bus status error code */
+		return I2C_Status_Handler(module, status_Bus);
 	}
 	
-	if (status_Bus != I2C_OK) /**< If bus is busy or error accured */
-	{
-		return status_Bus; /**< Return the bus status error code */
-	}
 
 	/* 	
 		Master writes the slave address to the I2CMSA register and configures
@@ -343,7 +356,7 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 	/* If error accured reeturn status */
 	status_Transfer = I2C_Bus_Busy_Wait(mcs);
 	
-	if(status_Transfer != 0) 
+	if(status_Transfer != I2C_OK) 
 	{
 		return status_Transfer;
 	}
@@ -351,7 +364,7 @@ int32_t I2C_ReadReg(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* data
 	/* write data from I2CNDR register to *data - use only the lower 8 bits */
 	*data = (uint8_t)(*mdr & 0xFF);
 
-	return 0;
+	return I2C_OK;
 }
 /*==============================================================================*/
 
@@ -360,7 +373,7 @@ int32_t I2C_ReadBurst(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* bu
 {
 	if (module >= 4U) /**< Protection agianst out of scope usage */
 	{
- 	   return I2C_E_ERROR;
+ 	   return I2C_E_MODULE;;
 	}
 
 	if(length == 0U)/**< Check for vlaid length */
@@ -385,8 +398,8 @@ int32_t I2C_ReadBurst(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* bu
 	
 	/* Get the base-address of used I2C-module */
 	uint32_t base = I2C_Base[module];
-	int8_t status_Transfer = 0U;
-	int8_t status_Bus = 0U;
+	int32_t status_Transfer = 0U;
+	int32_t status_Bus = 0U;
 	
 	/* Address - Pointer - Arithmetik */
 	msa = (volatile uint32_t*)(base + I2C_MSA_OFFSET);
@@ -476,16 +489,16 @@ int32_t I2C_ReadBurst(uint8_t module, uint8_t devSlave, uint8_t reg, uint8_t* bu
 		buffer[i] = (uint8_t)(*mdr & 0xFF);
 	}
 	
-	return 0;
+	return I2C_OK;
 }
 
 /*==============================================================================*/
 
-int8_t I2C_Bus_Status_Check(uint8_t module)
+int32_t I2C_Bus_Status_Check(uint8_t module)
 {	
 	if (module >= 4U)
 	{
- 	   return I2C_E_ERROR;
+ 	   return I2C_E_MODULE;;
 	}
 
 	/**< Address of the I2C module and register */
@@ -533,9 +546,9 @@ int8_t I2C_Bus_Status_Check(uint8_t module)
 /*==============================================================================*/
 
 
-static int8_t I2C_Bus_Recovery_Release_Reinit_Check(uint8_t module)
+static int32_t I2C_Bus_Recovery_Release_Reinit_Check(uint8_t module)
 {
-	int8_t new_status = 0U; /**< Store the new bus status after recovery attempt */
+	int32_t new_Status = I2C_OK; /**< Store the new bus status after recovery attempt */
 	uint8_t port = I2C_Config[module].I2C_Port;
 	uint8_t SCL = I2C_Config[module].I2C_SCL_Pin;
 	uint8_t SDA = I2C_Config[module].I2C_SDA_Pin;
@@ -544,29 +557,38 @@ static int8_t I2C_Bus_Recovery_Release_Reinit_Check(uint8_t module)
 	GPIO_Pin_Release_High(port, SDA); /**< release SDA (high) */
 	I2C_Delay_us(5U); /**< Wait 5 us to stabilize */
 
-	    if (GPIO_ReadPin(port, SCL) == 0U)
+	if (GPIO_ReadPin(port, SCL) == 0U)
     {
+		GPIO_AFSEL_Configure(port, SCL, 1U); /**< Set SCL as GPIO */
+		GPIO_AFSEL_Configure(port, SDA, 1U); /**< Set SDA as GPIO */
         return I2C_E_SCL_LOW;
     }
 
     if (GPIO_ReadPin(port, SDA) == 0U)
     {
+		GPIO_AFSEL_Configure(port, SCL, 1U); /**< Set SCL as GPIO */
+		GPIO_AFSEL_Configure(port, SDA, 1U); /**< Set SDA as GPIO */
         return I2C_E_SDA_LOW;
     }
 
-	I2C_Init(module, port, SCL, SDA); /**< Re-initialize the I2C module */
+	new_Status = I2C_Init(module, port, SCL, SDA); /**< Re-initialize the I2C module */
+
+	if (new_Status != I2C_OK)
+	{
+		return new_Status;
+	}
 
 	I2C_Delay_us(5U); /**< Wait 5 us to stabilize */
 
-	new_status = I2C_Bus_Status_Check(module); /**< Check the status of the I2C bus */
+	new_Status = I2C_Bus_Status_Check(module); /**< Check the status of the I2C bus */
 
-	return new_status; /**< Bus recovered successfully */
+	return new_Status; /**< Bus recovered successfully */
 
 }
 
 /*==============================================================================*/
 
-static int8_t I2C_Bus_Recovery_Stop_Sequence(uint8_t module)
+static int32_t I2C_Bus_Recovery_Stop_Sequence(uint8_t module)
 {
 	uint8_t port = I2C_Config[module].I2C_Port;
 	uint8_t SCL = I2C_Config[module].I2C_SCL_Pin;
@@ -611,13 +633,94 @@ static int8_t I2C_Bus_Recovery_Stop_Sequence(uint8_t module)
 
 }					
 
-/*==============================================================================*/
+/*==================================================================================================*/
 
-static int8_t I2C_Bus_Recovery(uint8_t module, int8_t bus_Status)
+static int32_t I2C_Bus_Recovery_SDA(uint8_t module)
+{
+	if (module >= 4U)
+	{
+		return I2C_E_MODULE;
+	}
+
+	if (I2C_Config[module].I2C_Module_Initialized == 0U)
+	{
+		return I2C_E_NOT_INIT;
+	}
+
+	uint8_t port = I2C_Config[module].I2C_Port;
+    uint8_t SCL = I2C_Config[module].I2C_SCL_Pin;
+    uint8_t SDA = I2C_Config[module].I2C_SDA_Pin;
+    uint32_t timeout = 0U;
+
+	/* SDA is low - bus is busy - try to recover by toggling SCL */
+	GPIO_AFSEL_Configure(port, SCL, 0U); /**< Set SCL as GPIO */
+	GPIO_AFSEL_Configure(port, SDA, 0U); /**< Set SDA as GPIO */
+
+	I2C_Delay_us(5U);
+
+	GPIO_Pin_Release_High(port, SDA);
+	GPIO_Pin_Release_High(port, SCL);
+
+	timeout = GetTickCounter();
+	while (GPIO_ReadPin(port, SCL) == 0U) /**< if SCL is still low - slave is holding the bus - cannot recover */
+	{
+		if ((GetTickCounter() - timeout) >= I2C_TIMEOUT_MS)
+		{
+			GPIO_AFSEL_Configure(port, SCL, 1U); /**< Set SCL as GPIO */
+			GPIO_AFSEL_Configure(port, SDA, 1U); /**< Set SDA as GPIO */
+			return I2C_E_SCL_LOW;
+		}
+	}
+	
+	I2C_Delay_us(5U); /**< least amount time in high-phase */
+
+	for (uint8_t i = 0; i < 9; i++)
+	{
+		
+		/**< SDA is low - bus is busy - toggle SCL */
+		GPIO_Pin_Drive_Low(port, SCL); /**< Drive SCL low */
+		I2C_Delay_us(5U); /**< Wait the recommended delay to get accurate high readings */
+
+
+		GPIO_Pin_Release_High(port, SCL); /**< Drive SCL high */
+		I2C_Delay_us(5U); /**< Wait the recommended delay to get accurate high readings */
+		
+		timeout = GetTickCounter();
+
+		while (GPIO_ReadPin(port, SCL) == 0U)
+		{	
+			if((GetTickCounter() - timeout) >= I2C_TIMEOUT_MS)
+			{
+				GPIO_AFSEL_Configure(port, SCL, 1U); /**< Set SCL as GPIO */
+				GPIO_AFSEL_Configure(port, SDA, 1U); /**< Set SDA as GPIO */
+				return I2C_E_SCL_LOW; /**< Re-initialize the I2C module */
+			}
+		}	
+
+
+		if (GPIO_ReadPin(port, SDA) == 1U)
+		{
+			I2C_Delay_us(5U); /**< Wait the recommended delay to get accurate high readings */
+
+			if(GPIO_ReadPin(port, SDA) == 1U) /**< check if SDA still high */
+			{
+				return I2C_Bus_Recovery_Stop_Sequence(module); /**< Try to send STOP condition */
+			}
+		}
+		
+		
+	}
+	
+	return I2C_Bus_Recovery_Release_Reinit_Check(module);
+}
+
+/*==================================================================================================*/
+
+static int32_t I2C_Bus_Recovery(uint8_t module, int32_t bus_Status)
 {	
 	if (module >= 4U)
 	{
-    	return I2C_E_ERROR;
+    	return I2C_E_MODULE;
 	}
 
 	if (I2C_Config[module].I2C_Module_Initialized == 0U)
@@ -625,81 +728,99 @@ static int8_t I2C_Bus_Recovery(uint8_t module, int8_t bus_Status)
 		return I2C_E_NOT_INIT; /**< I2C module not initialized */
 	}
 
-	int8_t status = bus_Status; /**< Store the bus status */
-	int8_t new_status = 0U; /**< Store the new bus status after recovery attempt */
-	uint32_t timeout = GetTickCounter();
+	int32_t new_Bus_Status = I2C_OK; /**< Store the new bus status after recovery attempt */
+	uint32_t timeout = 0U;
 	/**< Port and Pin information */
 
 	uint8_t port = I2C_Config[module].I2C_Port;
 	uint8_t SCL = I2C_Config[module].I2C_SCL_Pin;
 	uint8_t SDA = I2C_Config[module].I2C_SDA_Pin;
 
-	switch (status)
+	switch (bus_Status)
 	{
 		case I2C_E_SCL_LOW:
 			/* SCL is low - slave is holding the bus - cannot recover */
+			
+			timeout = GetTickCounter();
+			
+			while ((GetTickCounter() - timeout) < I2C_TIMEOUT_MS)
+			{
+				if(GPIO_ReadPin(port, SCL) == 1U)
+				{
+					return I2C_Bus_Recovery_Release_Reinit_Check(module); /**< Re-initialize the I2C module */
+				}
+			}
+			
 			return I2C_E_SCL_LOW;
 		
 		case I2C_E_BUSBSY:
 			/* BUSY bit is set - bus is busy */
 			/* Re-initialize the I2C module */
-			I2C_Init(module, port, SCL, SDA);
+			
 
-			for (volatile uint32_t j = 0; j < 125; j++) {} /**< short delay to stabilize */
+			I2C_Delay_us(5U);
 
-			new_status = I2C_Bus_Status_Check(module); /**< Check the status of the I2C bus */
+			new_Bus_Status = I2C_Bus_Status_Check(module); /**< Check the status of the I2C bus */
 
-			return new_status; 
-		
-		case I2C_E_SDA_LOW:
-			/* SDA is low - bus is busy - try to recover by toggling SCL */
-			GPIO_AFSEL_Configure(port, SCL, 0U); /**< Set SCL as GPIO */
-			GPIO_AFSEL_Configure(port, SDA, 0U); /**< Set SDA as GPIO */
-
-			GPIO_Pin_Release_High(port, SCL);
-			GPIO_Pin_Release_High(port, SDA);
-
-			for (uint8_t i = 0; i < 9; i++)
+			if(new_Bus_Status == I2C_OK)
 			{
-				
-				/**< SDA is low - bus is busy - toggle SCL */
-				GPIO_Pin_Drive_Low(port, SCL); /**< Drive SCL low */
-				I2C_Delay_us(5U); /**< Wait the recommended delay to get accurate high readings */
+				return new_Bus_Status;
+			}
+			/*==================================================================================================*/
+
+			uint8_t SDA_State = GPIO_ReadPin(port, SDA);
+			uint8_t SCL_State = GPIO_ReadPin(port, SCL);
 
 
-				GPIO_Pin_Release_High(port, SCL); /**< Drive SCL high */
-				I2C_Delay_us(5U); /**< Wait the recommended delay to get accurate high readings */
-				
-				while (GPIO_ReadPin(port, SCL) == 0U)
-				{	
-					if((GetTickCounter() - timeout) >= I2C_TIMEOUT_MS){
-						return I2C_Bus_Recovery_Release_Reinit_Check(module); /**< Re-initialize the I2C module */
-					}
-				}	
-
-
-				if (GPIO_ReadPin(port, SDA) == 1U)
+			if(SDA_State && SCL_State)
+			{
+				new_Bus_Status = I2C_Init(module, port, SCL, SDA);
+				if(new_Bus_Status != I2C_OK)
 				{
-					I2C_Delay_us(5U); /**< Wait the recommended delay to get accurate high readings */
+					return new_Bus_Status;
+				}
 
-					if(GPIO_ReadPin(port, SDA) == 1U) /**< check if SDA still high */
-					{
-						return I2C_Bus_Recovery_Stop_Sequence(module); /**< Try to send STOP condition */
-					}
-				}	
+				new_Bus_Status = I2C_Bus_Status_Check(module);
+				return new_Bus_Status;
 			}
 
-			return I2C_Bus_Recovery_Release_Reinit_Check(module); /**< Re-initialize the I2C module */
+			if((!SDA_State) && SCL_State)
+			{
+				return I2C_Bus_Recovery_SDA(module);
+			}
+
+			if(SCL_State == 0U)
+			{
+				timeout = GetTickCounter();
+
+				while(GPIO_ReadPin(port, SCL) == 0U)
+				{
+					if((GetTickCounter() - timeout) >= I2C_TIMEOUT_MS)
+					{
+						return I2C_E_SCL_LOW;
+					}
+				}
+
+				return I2C_Bus_Recovery_Release_Reinit_Check(module);
+			}
+
+			return I2C_Bus_Recovery_Release_Reinit_Check(module);
+
+
+		case I2C_E_SDA_LOW:
+			return I2C_Bus_Recovery_SDA(module);
+			
 
 		default:
 			/* Unknown error - try to recover by re-initializing the I2C module */
+
 			return I2C_Bus_Recovery_Release_Reinit_Check(module); /**< Re-initialize the I2C module */
 	}
 }
 
 /*==============================================================================*/
 
-int8_t I2C_Bus_Busy_Wait(volatile uint32_t *mcs)
+int32_t I2C_Bus_Busy_Wait(volatile uint32_t *mcs)
 {	
 	/* Insert counter var to track time spend waiting */
 	uint32_t timeout_Start = GetTickCounter();
@@ -749,122 +870,58 @@ int8_t I2C_Bus_Busy_Wait(volatile uint32_t *mcs)
 /*==============================================================================*/
 
 
-void I2C_Status_Handler(int32_t I2C_Status_Read)
+int32_t I2C_Status_Handler(uint8_t module, int32_t I2C_Status_Read)
 {
-	uint8_t status = 0U;
+	int32_t status = 0U;
 	
 	if((I2C_Status_Read) != 0)
 	{
-		switch(I2C_Status_Read)
+		status = I2C_Status_Read;
+
+		if (I2C_E_ARBLST)
 		{
-			case I2C_E_ARBLST: /*< Abritation failed - Bus conection lost */
-				while(1)
-				{
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, OFF);
-					SysTick_Delay(1000); 
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
-					SysTick_Delay(1000);
-				}
-				//break;
+			I2C_Bus_Recovery(module, status); /**< Return the bus status error code */
+		} 
+
+		if (I2C_E_ADRACK)
+		{
+		
+		} 
+		
+		if (I2C_E_DATACK)
+		{
 			
-			case I2C_E_ADRACK: /*< Address not aknowledged */
-				while (I2C_E_ADRACK) 
-				{
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
-					GPIO_WritePin(GPIO_PORTF, RED_LED, OFF);
-					SysTick_Delay(1000);
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-					GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
-					SysTick_Delay(1000);
-					
-					status = I2C_Bus_Recovery(I2C_0, I2C_Status_Read);
-
-				}
-				GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-				GPIO_WritePin(GPIO_PORTF, RED_LED, OFF);
-				//I2C_Bus_Recovery_Release_Reinit_Check(I2C_0);
-				
-				
-				break;
-			
-			case I2C_E_DATACK: /*< Data not aknowledged */
-				while (1) 
-				{
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
-					SysTick_Delay(1000);
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, OFF);
-					SysTick_Delay(1000);
-				}
-
-				//break;
-
-			case I2C_E_ERROR: /*< Some Error accured */
-				while (1) 
-				{
-					GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
-					SysTick_Delay(1000);
-					GPIO_WritePin(GPIO_PORTF, RED_LED, OFF);
-					SysTick_Delay(2000);
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
-					SysTick_Delay(1500);
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-					SysTick_Delay(2500);
-				}
-				//break;
-
-
-			case I2C_E_TIMEOUT: /*< Bus timeout - wait for BUSY = 0 */
-				while (1) 
-				{
-					GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
-					SysTick_Delay(1000);
-					GPIO_WritePin(GPIO_PORTF, RED_LED, OFF);
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-					SysTick_Delay(1000);
-				}
-				//break;
-
-			case I2C_E_SCL_LOW: /*< SCL is stuck low - slave holds SCL low */
-				while (1) 
-				{
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, ON);
-					SysTick_Delay(1000);
-					GPIO_WritePin(GPIO_PORTF, GREEN_LED, OFF);
-					SysTick_Delay(1000);
-				}
-				//break;
-
-			case I2C_E_SDA_LOW: /*< SDA is stuck low  */
-				while (1) 
-				{
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
-					SysTick_Delay(1000);
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, OFF);
-					SysTick_Delay(1000);
-				}
-				//break;
-
-			case I2C_E_BUSBSY: /*< Bus Busy bit is set - bus is busy */
-				while (1) 
-				{
-					GPIO_WritePin(GPIO_PORTF, BLUE_LED, ON);
-				}	
-					
-				//break;
-
-			default:
-				while(1)
-				{
-					GPIO_WritePin(GPIO_PORTF, RED_LED, ON);
-					SysTick_Delay(5000);
-					GPIO_WritePin(GPIO_PORTF, RED_LED, OFF);	
-					SysTick_Delay(1000);
-				} /**< Unknown error - halt */
-				//break;
 		}
+
+		if (I2C_E_ERROR)
+		{
+			
+		}
+
+		if (I2C_E_TIMEOUT)
+		{
+			return I2C_E_TIMEOUT;
+		}
+
+	
+		if (I2C_E_SCL_LOW)
+		{
+			I2C_Bus_Recovery(module, status); /**< Return the bus status error code */
+		}
+
+		if (I2C_E_SDA_LOW)
+		{
+			I2C_Bus_Recovery(module, status); /**< Return the bus status error code */
+		}
+
+		if (I2C_E_BUSBSY)
+		{
+			I2C_Bus_Recovery(module, status); /**< Return the bus status error code */
+		}
+
+
+		
 	}
+	
 }
 /*==============================================================================*/
